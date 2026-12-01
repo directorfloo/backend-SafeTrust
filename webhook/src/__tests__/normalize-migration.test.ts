@@ -47,3 +47,32 @@ describe('confirmation retry tenant uniqueness migration', () => {
     expect(retryUp).toMatch(/ON CONFLICT \(tenant_id, tx_hash, escrow_action\) DO NOTHING/)
   })
 })
+
+describe('hotel column normalization migration', () => {
+  const hotelDir = join(__dirname, '../../../migrations/hotel_industry/1795620000002_normalize_hotel_columns')
+  const hotelUp = readFileSync(join(hotelDir, 'up.sql'), 'utf8')
+  const hotelDown = readFileSync(join(hotelDir, 'down.sql'), 'utf8')
+
+  it('repairs blank names with a fallback that fits the legacy column', () => {
+    const fallback = hotelUp.match(/SUBSTRING\(REPLACE\(id::text, '-', ''\), 1, (\d+)\)/)
+    if (!fallback) throw new Error('Expected a bounded, ID-based hotel name fallback')
+    expect('Hotel '.length + Number(fallback[1])).toBeLessThanOrEqual(20)
+
+    const repair = hotelUp.indexOf("SET name = 'Hotel ' || SUBSTRING")
+    const constraint = hotelUp.indexOf('ADD CONSTRAINT hotels_name_length')
+    expect(repair).toBeGreaterThanOrEqual(0)
+    expect(constraint).toBeGreaterThan(repair)
+  })
+
+  it('rejects lossy rollback values before changing the legacy columns', () => {
+    const preflight = hotelDown.indexOf('RAISE EXCEPTION')
+    const firstUpdate = hotelDown.indexOf('UPDATE hotel_industry.hotels')
+    expect(hotelDown).toContain('CHAR_LENGTH(name) > 20')
+    expect(hotelDown).toContain('CHAR_LENGTH(description) > 50')
+    expect(hotelDown).toContain("CHAR_LENGTH(CONCAT_WS(', ', address_line, city)) > 50")
+    expect(hotelDown).toContain('country_code IS NOT NULL')
+    expect(preflight).toBeGreaterThanOrEqual(0)
+    expect(firstUpdate).toBeGreaterThan(preflight)
+    expect(hotelDown).not.toContain('LEFT(')
+  })
+})

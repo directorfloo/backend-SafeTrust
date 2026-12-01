@@ -27,6 +27,11 @@ SET address_line = CASE
     END,
     neighborhood = location_area;
 
+-- Keep the fallback within the legacy name limit so this migration remains reversible.
+UPDATE hotel_industry.hotels
+SET name = 'Hotel ' || SUBSTRING(REPLACE(id::text, '-', ''), 1, 14)
+WHERE BTRIM(name) = '';
+
 ALTER TABLE hotel_industry.hotels
     ALTER COLUMN address_line SET NOT NULL,
     DROP COLUMN address,
